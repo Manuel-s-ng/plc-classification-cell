@@ -25,6 +25,8 @@ The project is deliberately split into two layers, bridged by a shared I/O table
 - **Ordered stop and full box are not faults.** Stop in `RUNNING` stops at once; mid-cycle the request is latched and the current part finishes and counts before the cell returns to IDLE. A full box behaves the same way and leaves the cell in IDLE with the amber light.
 - **Robot watchdog.** If the robot does not answer within 10 seconds, a latched timeout becomes a fault cause and the cell goes to ALARM without counting the part. Reset checks only external causes (emergency stop, guard, air pressure) and clears the internal timeout memory itself, so recovery from a timeout cannot deadlock.
 
+- **Jam watchdog.** Two states wait for something physical: `POSITION` waits for the clamp to close and `RELEASE` waits for the part to leave. One 15-second timer watches both (it resets between them, through `ROBOT_PICK` and `COUNT`); if either wait overruns, a latched jam fault sends the cell to ALARM with the same conscious reset.
+
 ## Evidence
 
 ![CODESYS simulation after the good/bad counting tests](images/codesys-block3-counters.png)
@@ -62,10 +64,13 @@ Each behaviour below was tested in simulation, predicting the result before writ
 | Reset after the cause cleared, part still present | Fault cleared, but `Cycle_Active` and `Robot_Start` stayed `FALSE`: re-arming does not restart |
 | Fault during the robot's timed work | Cycle aborted, timer reset, counters did not move |
 | Complete cell, 10 formal test cases (2026-12-31) | 10/10 pass: good and defective parts, quality changed during `ROBOT_PICK` still counted from the latch, full box, guard opened, reset with cause present, correct reset without restart, robot timeout, start without air pressure, ordered stop |
+| Clamp never closes (`Sim_Clamp_Fail`) | After 15 s in `POSITION`, jam fault latched, ALARM, counters unmoved |
+| Part never leaves | After 15 s in `RELEASE`, jam fault latched, ALARM; the part had already counted, correctly |
+| Normal cycle after the jam watchdog | No false jam; cell back to `RUNNING`, timer reset for the next part |
 
 ## Current state and next steps
 
-Done: electrical panel layer in CADe_SIMU, quality memory, robot handshake with counting, a simulated robot with a 3-second work timer, fault memory with conscious reset, and the full seven-state machine `IDLE → RUNNING → POSITION → ROBOT_PICK → COUNT → RELEASE` with `ALARM`, ordered stop, full-box handling, air-pressure monitoring and a 10-second robot watchdog, all in CODESYS Structured Text. The complete cell passes its 10 formal test cases.
+Done: electrical panel layer in CADe_SIMU, quality memory, robot handshake with counting, a simulated robot with a 3-second work timer, fault memory with conscious reset, and the full seven-state machine `IDLE → RUNNING → POSITION → ROBOT_PICK → COUNT → RELEASE` with `ALARM`, ordered stop, full-box handling, air-pressure monitoring, a 10-second robot watchdog and a 15-second jam watchdog, all in CODESYS Structured Text. The complete cell passes its 10 formal test cases plus the three jam cases.
 
 Next: extend the same states and counters to a SCADA screen and a small data log.
 

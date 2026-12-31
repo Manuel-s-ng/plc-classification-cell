@@ -28,6 +28,8 @@ VAR
     Reset_PB        : BOOL; (*Pulsador de rearme: TRUE mientras se pulse*)
     Fault_Latched   : BOOL; (*Memoria de fallo: TRUE hasta un rearme consciente sin causa*)
     Robot_Timeout_Latched : BOOL; (*Memoria de timeout del robot: causa de fallo hasta el rearme*)
+    Jam_Latched     : BOOL; (*Memoria de atasco: causa de fallo hasta el rearme*)
+    Sim_Clamp_Fail  : BOOL; (*Simulación: si TRUE, el cilindro nunca cierra. Existe para probar el atasco*)
     Sim_Robot_Fail  : BOOL; (*Simulación: si TRUE, el robot nunca termina. Existe para probar el timeout*)
     Conveyor_Motor  : BOOL; (*Salida: motor de la cinta*)
     Clamp_Cylinder  : BOOL; (*Salida: cilindro de sujeción*)
@@ -44,6 +46,7 @@ VAR
     Clamp_Timer     : TON; (*Simulación: tiempo de cierre del cilindro*)
     Robot_Timer     : TON; (*Simulación: tiempo de trabajo del robot*)
     Robot_Watchdog  : TON; (*Vigilancia: el robot debe terminar en 10 segundos*)
+    Jam_Timer       : TON; (*Vigilancia: POSITION y RELEASE no pueden durar más de 15 segundos*)
 END_VAR
 
 Edge_Start(CLK := Start_PB);
@@ -53,7 +56,8 @@ Edge_RobotDone(CLK := Robot_Done);
 Edge_Reset(CLK := Reset_PB);
 
 (* Primero el fallo manda: causa presente o timeout memorizado *)
-IF (NOT EStop_OK) OR (NOT Guard_Closed) OR (NOT Air_Pressure_OK) OR Robot_Timeout_Latched THEN
+IF (NOT EStop_OK) OR (NOT Guard_Closed) OR (NOT Air_Pressure_OK)
+   OR Robot_Timeout_Latched OR Jam_Latched THEN
     Fault_Latched := TRUE;
     State := STATE_ALARM;
     Robot_Start := FALSE;
@@ -68,6 +72,7 @@ IF Edge_Reset.Q AND Fault_Latched
    AND EStop_OK AND Guard_Closed AND Air_Pressure_OK THEN
     Fault_Latched := FALSE;
     Robot_Timeout_Latched := FALSE;
+    Jam_Latched := FALSE;
     Stop_Requested := FALSE;
     Robot_Home := TRUE; (* Simulación: el robot vuelve a casa al recuperarse *)
     State := STATE_IDLE;
@@ -151,7 +156,7 @@ Red_Light := (State = STATE_ALARM);
 
 (* Simulación del cilindro: tarda 1 segundo en cerrar *)
 Clamp_Timer(IN := Clamp_Cylinder, PT := T#1S);
-IF Clamp_Timer.Q THEN
+IF Clamp_Timer.Q AND NOT Sim_Clamp_Fail THEN
     Clamp_Closed := TRUE;
 END_IF;
 IF NOT Clamp_Cylinder THEN
@@ -169,5 +174,11 @@ Robot_Watchdog(IN := Robot_Start, PT := T#10S);
 IF Robot_Watchdog.Q THEN
     Robot_Timeout_Latched := TRUE;
     Robot_Done := FALSE;
+END_IF;
+(* Vigilancia de atasco: si POSITION o RELEASE duran más de 15 segundos,
+   algo físico no ha ocurrido y se memoriza el fallo *)
+Jam_Timer(IN := (State = STATE_POSITION) OR (State = STATE_RELEASE), PT := T#15S);
+IF Jam_Timer.Q THEN
+    Jam_Latched := TRUE;
 END_IF;
 END_PROGRAM

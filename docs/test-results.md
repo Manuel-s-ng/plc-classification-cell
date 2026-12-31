@@ -60,3 +60,12 @@ The full seven-state machine (`IDLE`, `RUNNING`, `POSITION`, `ROBOT_PICK`, `COUN
 | 10 | Stop pressed in `RUNNING` | Ordered stop to `IDLE`, amber light, no alarm | Pass |
 
 Result: **10/10 pass.**
+
+
+## Jam watchdog cases (2026-12-31)
+
+| # | Case | Expected | Result |
+|---|---|---|---|
+| 11 | Clamp never closes (`Sim_Clamp_Fail = TRUE`) | After 15 s in POSITION: `Jam_Latched` and `Fault_Latched` TRUE, ALARM, red light, counters unmoved; reset after clearing the cause returns to IDLE without restarting | Pass |
+| 12 | Part never leaves RELEASE | After 15 s: jam fault latched, ALARM; the part had already counted | Pass |
+| 13 | Normal cycle, part removed promptly | No jam; cell returns to RUNNING, timer reset | Pass |
