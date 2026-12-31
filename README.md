@@ -8,9 +8,9 @@ The point of the project is not the simulation itself, but the control logic a r
 
 The project is deliberately split into two layers, bridged by a shared I/O table:
 
-- **CADe_SIMU** — the electrical panel: power circuits, wired logic and protection, including the conveyor motor power circuit and thermal relay protection.
+- **CADe_SIMU** — the electrical panel: power circuits, wired logic and protection, including the conveyor motor power circuit and thermal relay protection. Drawings in [docs/electrical-panel.md](docs/electrical-panel.md).
 - **CODESYS V3.5 (Structured Text, IEC 61131-3)** — the sequence program, run in the integrated simulation.
-- **Shared I/O table** — the same signal names and addresses in both layers, so the panel drawing and the program describe the same machine. There is no co-simulation; each layer is simulated separately.
+- **Shared I/O table** — the same signal names and addresses in both layers, so the panel drawing and the program describe the same machine: [docs/io-table.md](docs/io-table.md). There is no co-simulation; each layer is simulated separately.
 
 ## Design decisions
 
@@ -67,7 +67,7 @@ Each behaviour below was tested in simulation, predicting the result before writ
 
 Done: electrical panel layer in CADe_SIMU, quality memory, robot handshake with counting, a simulated robot with a 3-second work timer, fault memory with conscious reset, and the full seven-state machine `IDLE → RUNNING → POSITION → ROBOT_PICK → COUNT → RELEASE` with `ALARM`, ordered stop, full-box handling, air-pressure monitoring and a 10-second robot watchdog, all in CODESYS Structured Text. The complete cell passes its 10 formal test cases.
 
-Next: document the panel layer alongside the program (shared I/O table, clamp reed switch address) and extend the same states and counters to a SCADA screen and a small data log.
+Next: extend the same states and counters to a SCADA screen and a small data log.
 
 ## Honest limits
 
