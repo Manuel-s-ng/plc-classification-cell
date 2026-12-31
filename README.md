@@ -2,7 +2,7 @@
 
 A PLC portfolio project built while studying **Sistemas Electrotécnicos y Automatizados (SEA)** in Logroño, Spain. It simulates a small classification cell: parts arrive on a conveyor, an inductive sensor checks for a steel insert inside a plastic part, and a simulated robot sorts each part into a good-parts or bad-parts count.
 
-The point of the project is not the simulation itself, but the control logic a real cell needs: remembering a quality result at the right instant, counting only finished cycles, and latching faults so the cell can only be re-armed by a conscious operator action.
+The point of the project is not the simulation itself, but the control logic a real cell needs: remembering a quality result at the right instant, counting only finished cycles, sequencing the whole cycle through an explicit state machine, and latching faults so the cell can only be re-armed by a conscious operator action.
 
 ## Architecture
 
@@ -14,13 +14,16 @@ The project is deliberately split into two layers, bridged by a shared I/O table
 
 ## Design decisions
 
-- **Quality is latched, not read live.** When a part arrives, the program copies the quality sensor result into `Quality_Latched`. The counters later read that memory, never the sensor itself, so a sensor already seeing the next part cannot misclassify the current one.
-- **The quality sensor is inductive.** The part is plastic with a steel insert; the sensor detects the insert. Its reading is only valid with the part present and clamped, which is why the full cell will latch quality when the clamp closes.
+- **Quality is latched, not read live.** When the clamp cylinder closes on the part, the program copies the quality sensor result into `Quality_Latched`. The counters later read that memory, never the sensor itself, so a sensor already seeing the next part cannot misclassify the current one.
+- **The quality sensor is inductive.** The part is plastic with a steel insert; the sensor detects the insert. Its reading is only valid with the part present and clamped, which is why quality is latched on the rising edge of `Clamp_Closed`, the magnetic reed switch confirming the cylinder has closed.
 - **The PLC and robot coordinate through a handshake.** A handshake is an agreed exchange of signals: the PLC raises `Robot_Start` only when a cycle is active and the robot is home; the robot answers with `Robot_Done`, and only then does the PLC count the part and withdraw `Robot_Start`.
 - **Counting happens on `Robot_Done`.** Good/bad counters increment on the rising edge of the robot's completion signal, so they count finished classifications, not parts that were merely inspected and released. If the robot failed after release, the count would not have moved.
 - **The simulated robot takes time.** The robot is simulated inside the program: when the PLC raises `Robot_Start`, `Robot_Home` drops and a 3-second on-delay timer (TON, *timer on-delay*) stands in for the robot's work. Only when the timer finishes does the simulation raise `Robot_Done`, so counting waits for the end of the cycle instead of happening the instant the part is inspected.
 - **Faults latch and reset is conscious.** An actuated emergency stop or an open guard sets `Fault_Latched`, cancels the cycle and withdraws the robot order. Clearing the cause does not clear the memory: re-arming needs a fresh rising edge of `Reset_PB` after the cause has gone, so holding Reset while closing the guard cannot re-arm the cell. Re-arming never restarts a cycle, and a part already present does not relaunch one without a new arrival edge.
-- **One start pushbutton.** The planned state sequence is `ALARM → IDLE → RUNNING`: Reset (with the cause cleared) returns the cell to IDLE, and the single Start pushbutton takes it from IDLE to RUNNING. Resetting a fault never starts the machine.
+- **One start pushbutton.** The state sequence is `ALARM → IDLE → RUNNING`: Reset (with the cause cleared) returns the cell to IDLE, and the single Start pushbutton takes it from IDLE to RUNNING. Resetting a fault never starts the machine, and Start does nothing in ALARM.
+- **Explicit state machine.** Seven states (`IDLE`, `RUNNING`, `POSITION`, `ROBOT_PICK`, `COUNT`, `RELEASE`, `ALARM`) governed by a `CASE`. Outputs are derived from the state at the end of the program, so the conveyor cannot stay running in ALARM through a forgotten assignment.
+- **Ordered stop and full box are not faults.** Stop in `RUNNING` stops at once; mid-cycle the request is latched and the current part finishes and counts before the cell returns to IDLE. A full box behaves the same way and leaves the cell in IDLE with the amber light.
+- **Robot watchdog.** If the robot does not answer within 10 seconds, a latched timeout becomes a fault cause and the cell goes to ALARM without counting the part. Reset checks only external causes (emergency stop, guard, air pressure) and clears the internal timeout memory itself, so recovery from a timeout cannot deadlock.
 
 ## Evidence
 
@@ -31,6 +34,16 @@ The project is deliberately split into two layers, bridged by a shared I/O table
 ![Fault still latched after the guard is closed again](images/codesys-block4-fault-latched.png)
 
 ![Fault cleared by reset, cycle not restarting with the part still present](images/codesys-block4-reset-no-restart.png)
+
+![Good part counted, cell in RELEASE waiting for the part to leave](images/codesys-block5-good-part-release.png)
+
+![Defective part counted as bad, quality latched FALSE](images/codesys-block5-defective-part.png)
+
+![Full box: part finished, cell back in IDLE with amber light](images/codesys-block5-box-full-idle.png)
+
+![Robot timeout latched as a fault, cell in ALARM](images/codesys-block5-robot-timeout-alarm.png)
+
+![No air pressure: Start cannot run the cell, ALARM with red light](images/codesys-block5-no-air-alarm.png)
 
 ## Verified behaviour
 
@@ -48,12 +61,13 @@ Each behaviour below was tested in simulation, predicting the result before writ
 | Reset held while the cause clears | No re-arm; a fresh Reset press was required afterwards |
 | Reset after the cause cleared, part still present | Fault cleared, but `Cycle_Active` and `Robot_Start` stayed `FALSE`: re-arming does not restart |
 | Fault during the robot's timed work | Cycle aborted, timer reset, counters did not move |
+| Complete cell, 10 formal test cases (2026-12-31) | 10/10 pass: good and defective parts, quality changed during `ROBOT_PICK` still counted from the latch, full box, guard opened, reset with cause present, correct reset without restart, robot timeout, start without air pressure, ordered stop |
 
 ## Current state and next steps
 
-Done: electrical panel layer in CADe_SIMU, quality memory, robot handshake with counting, a simulated robot with a 3-second work timer, and fault memory with conscious reset, all in CODESYS Structured Text.
+Done: electrical panel layer in CADe_SIMU, quality memory, robot handshake with counting, a simulated robot with a 3-second work timer, fault memory with conscious reset, and the full seven-state machine `IDLE → RUNNING → POSITION → ROBOT_PICK → COUNT → RELEASE` with `ALARM`, ordered stop, full-box handling, air-pressure monitoring and a 10-second robot watchdog, all in CODESYS Structured Text. The complete cell passes its 10 formal test cases.
 
-Next: the full state machine `IDLE → RUNNING → POSITION → ROBOT_PICK → COUNT → RELEASE`, where Reset takes the cell from ALARM to IDLE and the single Start pushbutton takes it from IDLE to RUNNING, followed by the formal test cases for the complete cell.
+Next: document the panel layer alongside the program (shared I/O table, clamp reed switch address) and extend the same states and counters to a SCADA screen and a small data log.
 
 ## Honest limits
 

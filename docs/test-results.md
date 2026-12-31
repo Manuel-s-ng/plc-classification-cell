@@ -41,3 +41,22 @@ The simulated robot was automated so `Robot_Home` drops when the cycle starts an
 | Part removed and presented again | New cycle runs, good part counted after the 3-second robot time | Pass |
 | Guard opened during the robot's timed work | Cycle aborted, timer reset, counters do not move | Pass |
 | Guard closed and Reset pressed after that fault | Fault cleared and simulated robot back home, cycle does not restart on its own | Pass |
+
+## Complete cell: formal test cases (2026-12-31)
+
+The full seven-state machine (`IDLE`, `RUNNING`, `POSITION`, `ROBOT_PICK`, `COUNT`, `RELEASE`, `ALARM`) was tested against the 10 formal cases. Quality is latched on the rising edge of `Clamp_Closed`; counting happens in the `COUNT` state on robot completion; outputs are derived from the state.
+
+| # | Test | Expected | Result |
+|---|---|---|---|
+| 1 | Start with everything healthy, good part | Full cycle, `Good_Count` +1, cell waits in `RELEASE` | Pass |
+| 2 | Defective part (no steel insert) | Full cycle, `Bad_Count` +1 | Pass |
+| 3 | `Quality_OK` changed during `ROBOT_PICK` | Counter uses the latched value, not the new sensor reading | Pass |
+| 4 | `Box_Full` during the cycle | Part finishes and counts, cell stops in `IDLE`, amber light, no alarm | Pass |
+| 5 | Guard opened in `RUNNING` | Immediate stop, red light, fault latched in `ALARM` | Pass |
+| 6 | Reset with the guard still open | No re-arm; cell stays in `ALARM` | Pass |
+| 7 | Correct reset | Cell goes to `IDLE` and does not start by itself; Start is required | Pass |
+| 8 | Robot never answers (`Sim_Robot_Fail`) | After 10 s, timeout alarm; part not counted; reset recovers to `IDLE` | Pass |
+| 9 | Start without air pressure | Cell does not run; `ALARM` with red light | Pass |
+| 10 | Stop pressed in `RUNNING` | Ordered stop to `IDLE`, amber light, no alarm | Pass |
+
+Result: **10/10 pass.**
